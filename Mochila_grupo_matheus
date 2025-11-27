@@ -1,0 +1,211 @@
+# ==========================================================
+#  NOTA DE CRÉDITO / HISTÓRICO DO CÓDIGO
+#
+#  Este algoritmo foi originalmente desenvolvido como parte do
+#  trabalho acadêmico:
+#
+#      "Algoritmo Genético para o Problema da Mochila"
+#
+#  Integrantes do grupo original (2021):
+#      • Bryan Galani (118305)
+#      • Frederico Bender (116493)
+#      • Miguel Martins dos Santos (119027)
+#
+#  Março de 2021.
+#
+#  ----------------------------------------------------------
+#  EDIÇÃO E MODIFICAÇÕES (2025)
+#
+#  Este código está sendo reunido, modificado e aprimorado por:
+#
+#      • Matheus da Silva Catheringer
+#      • Eduardo Campos Tosta
+#      • Michelle de Souza Marques Alves
+#
+#  para fins de estudo, documentação e expansão do algoritmo.
+#
+#  Vídeo de referência utilizado:
+#      https://youtu.be/fC4mDO3RGQ8
+# ==========================================================
+
+from random import getrandbits, randint, random, choice
+
+# ==========================================================
+#  GERAÇÃO DA POPULAÇÃO
+# ==========================================================
+
+def individual(n_de_itens):
+    """Cria um indivíduo da população (cromossomo binário)."""
+    return [getrandbits(1) for _ in range(n_de_itens)]
+
+
+def population(n_de_individuos, n_de_itens):
+    """Cria uma população completa."""
+    return [individual(n_de_itens) for _ in range(n_de_individuos)]
+
+
+# ==========================================================
+#  FUNÇÃO DE AVALIAÇÃO (FITNESS)
+# ==========================================================
+
+def fitness(individuo, peso_maximo, pesos_e_valores):
+    """Calcula o valor total do indivíduo sem ultrapassar o peso máximo.
+    Retorna -1 se o peso for excedido."""
+    peso_total = 0
+    valor_total = 0
+
+    for indice, gene in enumerate(individuo):
+        peso_total += gene * pesos_e_valores[indice][0]
+        valor_total += gene * pesos_e_valores[indice][1]
+
+    if peso_total > peso_maximo:
+        return -1  # penalidade por exceder o peso
+
+    return valor_total
+
+
+def media_fitness(populacao, peso_maximo, pesos_e_valores):
+    """Cálculo da média do valor dos indivíduos válidos."""
+    valores_validos = [
+        fitness(x, peso_maximo, pesos_e_valores)
+        for x in populacao
+        if fitness(x, peso_maximo, pesos_e_valores) >= 0
+    ]
+
+    if not valores_validos:
+        return 0.0
+
+    # dividir pela quantidade de válidos (não pelo tamanho total)
+    return sum(valores_validos) / len(valores_validos)
+
+
+# ==========================================================
+#  SELEÇÃO POR ROLETA
+# ==========================================================
+
+def selecao_roleta(pais):
+    """Seleciona dois indivíduos via método da roleta.
+    'pais' deve ser uma lista de pares [fitness, cromossomo]."""
+    if not pais:
+        raise ValueError("Lista de pais vazia na seleção por roleta.")
+
+    fitnesses, cromossomos = zip(*pais)  # tuplas
+    fitness_total = sum(fitnesses)
+
+    # se fitness_total for zero (ou todos iguais a zero), faz fallback para escolha aleatória
+    if fitness_total == 0:
+        # retorna dois cromossomos distintos se possível
+        if len(cromossomos) == 1:
+            return cromossomos[0], cromossomos[0]
+        primeiro = choice(cromossomos)
+        segundo = choice([c for c in cromossomos if c is not primeiro]) if len(cromossomos) > 1 else primeiro
+        return primeiro, segundo
+
+    def sortear(ignorar_index=None):
+        """Sorteia índice usando a roleta (retorna índice na lista 'cromossomos')."""
+        alvo = random() * fitness_total
+        acumulado = 0.0
+        for idx, fit in enumerate(fitnesses):
+            if idx == ignorar_index:
+                continue
+            acumulado += fit
+            if acumulado >= alvo:
+                return idx
+        # fallback - normalmente não chega aqui
+        return 0 if (ignorar_index != 0) else (1 if len(fitnesses) > 1 else 0)
+
+    idx1 = sortear(None)
+    idx2 = sortear(idx1) if len(fitnesses) > 1 else idx1
+
+    return cromossomos[idx1], cromossomos[idx2]
+
+
+# ==========================================================
+#  EVOLUÇÃO DA POPULAÇÃO
+# ==========================================================
+
+def evolve(populacao, peso_maximo, pesos_e_valores, n_de_cromossomos, mutate=0.05):
+    """Executa seleção, cruzamento e mutação e retorna a nova população (filhos)."""
+
+    # calcula pais válidos (fitness >= 0)
+    pais = [
+        [fitness(ind, peso_maximo, pesos_e_valores), ind]
+        for ind in populacao
+        if fitness(ind, peso_maximo, pesos_e_valores) >= 0
+    ]
+
+    # Se não houver pais válidos, cria uma nova população aleatória
+    if not pais:
+        return population(n_de_cromossomos, len(populacao[0]))
+
+    pais.sort(reverse=True, key=lambda x: x[0])  # ordena por fitness (desc)
+
+    filhos = []
+
+    # Cruzamento por ponto médio (padrão). Gera filhos até atingir n_de_cromossomos
+    while len(filhos) < n_de_cromossomos:
+        pai, mae = selecao_roleta(pais)
+        meio = len(pai) // 2
+        filho = pai[:meio] + mae[meio:]
+        filhos.append(filho)
+
+    # Mutação simples
+    for individuo in filhos:
+        if random() < mutate:
+            pos = randint(0, len(individuo) - 1)
+            individuo[pos] = 1 - individuo[pos]
+
+    return filhos
+
+
+# ==========================================================
+#  PROBLEMA DA MOCHILA (PARÂMETROS E EXECUÇÃO)
+# ==========================================================
+
+if __name__ == "__main__":
+    # [peso, valor]
+    pesos_e_valores = [
+        [4, 30], [8, 10], [8, 30], [25, 75],
+        [2, 10], [50, 100], [6, 300], [12, 50],
+        [100, 400], [8, 300]
+    ]
+
+    peso_maximo = 100
+    n_de_cromossomos = 150
+    geracoes = 80
+    n_de_itens = len(pesos_e_valores)
+
+    # População inicial
+    populacao = population(n_de_cromossomos, n_de_itens)
+
+    historico_fitness = [media_fitness(populacao, peso_maximo, pesos_e_valores)]
+
+    # Loop de gerações
+    for _ in range(geracoes):
+        populacao = evolve(populacao, peso_maximo, pesos_e_valores, n_de_cromossomos)
+        historico_fitness.append(media_fitness(populacao, peso_maximo, pesos_e_valores))
+
+    # Resultados no terminal
+    for i, media in enumerate(historico_fitness):
+        print(f"Geração: {i} | Média de valor: {media}")
+
+    print("\nPeso máximo:", peso_maximo, "g\n\nItens disponíveis:")
+    for idx, item in enumerate(pesos_e_valores):
+        print(f"Item {idx+1}: {item[0]}g | R${item[1]}")
+
+    print("\nExemplos de soluções (primeiros 5 indivíduos da população final):")
+    for i in range(min(5, len(populacao))):
+        print(populacao[i])
+
+    # Gráfico (opcional)
+    try:
+        from matplotlib import pyplot as plt
+        plt.plot(range(len(historico_fitness)), historico_fitness)
+        plt.grid(True)
+        plt.title("Problema da Mochila — Evolução do Fitness Médio")
+        plt.xlabel("Geração")
+        plt.ylabel("Valor Médio")
+        plt.show()
+    except Exception:
+        # Se matplotlib não estiver instalado, ignora o gráfico
+        pass
